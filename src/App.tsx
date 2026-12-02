@@ -8,9 +8,11 @@ import { GoogleWorkspaceGate } from './components/GoogleWorkspaceGate';
 import { HistoryView } from './components/HistoryView';
 import {
   getAccessToken,
+  googleDirectOAuthSignIn,
   googleLogout,
   googleSignIn,
   initGoogleAuth,
+  UnauthorizedDomainError,
 } from './services/googleAuth';
 import {
   authenticateMember,
@@ -42,6 +44,9 @@ export default function App() {
   const [isSigningInGoogle, setIsSigningInGoogle] = useState(false);
   const [isInitializingDb, setIsInitializingDb] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
+  const [unauthorizedHostname, setUnauthorizedHostname] = useState<
+    string | null
+  >(null);
 
   const [connection, setConnection] = useState<SpreadsheetConnection | null>(
     null
@@ -89,9 +94,9 @@ export default function App() {
 
   useEffect(() => {
     const unsubscribe = initGoogleAuth(
-      (user, token) => {
+      (_user, token, email) => {
         setIsGoogleAuthed(true);
-        setGoogleEmail(user.email);
+        setGoogleEmail(email);
         if (connection) {
           loadAllSheetsData(token, connection.spreadsheetId);
         }
@@ -104,33 +109,64 @@ export default function App() {
     return () => unsubscribe();
   }, [connection, loadAllSheetsData]);
 
+  const completeSignInWithToken = async (
+    accessToken: string,
+    email: string | null
+  ) => {
+    setIsGoogleAuthed(true);
+    setGoogleEmail(email);
+    setUnauthorizedHostname(null);
+
+    setIsInitializingDb(true);
+    try {
+      const existing = await findAppSpreadsheet(accessToken);
+      if (existing) {
+        const verified = await ensureSpreadsheetSchema(
+          accessToken,
+          existing.spreadsheetId
+        );
+        setConnection(verified);
+        await loadAllSheetsData(accessToken, verified.spreadsheetId);
+      }
+    } finally {
+      setIsInitializingDb(false);
+    }
+  };
+
   const handleGoogleSignIn = async () => {
+    setGlobalError(null);
+    setUnauthorizedHostname(null);
+    setIsSigningInGoogle(true);
+    try {
+      const { email, accessToken } = await googleSignIn();
+      await completeSignInWithToken(accessToken, email);
+    } catch (err) {
+      if (err instanceof UnauthorizedDomainError) {
+        setUnauthorizedHostname(err.hostname);
+        setGlobalError(err.message);
+      } else {
+        setGlobalError(
+          err instanceof Error
+            ? err.message
+            : 'การเข้าสู่ระบบ Google ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง'
+        );
+      }
+    } finally {
+      setIsSigningInGoogle(false);
+    }
+  };
+
+  const handleDirectGoogleSignIn = async () => {
     setGlobalError(null);
     setIsSigningInGoogle(true);
     try {
-      const { user, accessToken } = await googleSignIn();
-      setIsGoogleAuthed(true);
-      setGoogleEmail(user.email);
-
-      setIsInitializingDb(true);
-      try {
-        const existing = await findAppSpreadsheet(accessToken);
-        if (existing) {
-          const verified = await ensureSpreadsheetSchema(
-            accessToken,
-            existing.spreadsheetId
-          );
-          setConnection(verified);
-          await loadAllSheetsData(accessToken, verified.spreadsheetId);
-        }
-      } finally {
-        setIsInitializingDb(false);
-      }
+      const { email, accessToken } = await googleDirectOAuthSignIn();
+      await completeSignInWithToken(accessToken, email);
     } catch (err) {
       setGlobalError(
         err instanceof Error
           ? err.message
-          : 'การเข้าสู่ระบบ Google ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง'
+          : 'การเชื่อมต่อ Google OAuth โดยตรงไม่สำเร็จ กรุณาลองใหม่อีกครั้ง'
       );
     } finally {
       setIsSigningInGoogle(false);
@@ -504,7 +540,9 @@ export default function App() {
             isSigningIn={isSigningInGoogle}
             isInitializingDb={isInitializingDb}
             errorMessage={globalError}
+            unauthorizedHostname={unauthorizedHostname}
             onGoogleSignIn={handleGoogleSignIn}
+            onDirectGoogleSignIn={handleDirectGoogleSignIn}
             onCreateNewDatabase={handleCreateNewDatabase}
             onConnectExistingSpreadsheet={handleConnectExistingSpreadsheet}
             onGoogleLogout={handleGoogleLogout}

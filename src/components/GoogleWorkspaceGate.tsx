@@ -1,5 +1,15 @@
 import React, { useState } from 'react';
-import { Database, FileSpreadsheet, Link2, PlusCircle, ShieldCheck } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Database,
+  ExternalLink,
+  FileSpreadsheet,
+  Link2,
+  PlusCircle,
+  ShieldCheck,
+} from 'lucide-react';
+import { FIREBASE_PROJECT_ID } from '../services/googleAuth';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface GoogleWorkspaceGateProps {
@@ -8,7 +18,9 @@ interface GoogleWorkspaceGateProps {
   isSigningIn: boolean;
   isInitializingDb: boolean;
   errorMessage: string | null;
+  unauthorizedHostname: string | null;
   onGoogleSignIn: () => void;
+  onDirectGoogleSignIn: () => void;
   onCreateNewDatabase: () => Promise<void>;
   onConnectExistingSpreadsheet: (inputIdOrUrl: string) => Promise<void>;
   onGoogleLogout: () => Promise<void>;
@@ -20,7 +32,9 @@ export const GoogleWorkspaceGate: React.FC<GoogleWorkspaceGateProps> = ({
   isSigningIn,
   isInitializingDb,
   errorMessage,
+  unauthorizedHostname,
   onGoogleSignIn,
+  onDirectGoogleSignIn,
   onCreateNewDatabase,
   onConnectExistingSpreadsheet,
   onGoogleLogout,
@@ -28,6 +42,18 @@ export const GoogleWorkspaceGate: React.FC<GoogleWorkspaceGateProps> = ({
   const [sheetInput, setSheetInput] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
   const [confirmCreateOpen, setConfirmCreateOpen] = useState(false);
+  const [copiedDomain, setCopiedDomain] = useState(false);
+
+  const handleCopyDomain = async () => {
+    if (!unauthorizedHostname) return;
+    try {
+      await navigator.clipboard.writeText(unauthorizedHostname);
+      setCopiedDomain(true);
+      setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // Clipboard fallback not needed if blocked
+    }
+  };
 
   const handleConnectExisting = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,12 +137,12 @@ export const GoogleWorkspaceGate: React.FC<GoogleWorkspaceGateProps> = ({
               </p>
 
               {(errorMessage || localError) && (
-                <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+                <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs leading-relaxed text-rose-700">
                   {errorMessage || localError}
                 </div>
               )}
 
-              <div className="mt-6">
+              <div className="mt-5 space-y-3">
                 <button
                   type="button"
                   onClick={onGoogleSignIn}
@@ -156,6 +182,69 @@ export const GoogleWorkspaceGate: React.FC<GoogleWorkspaceGateProps> = ({
                     </span>
                   </div>
                 </button>
+
+                {unauthorizedHostname && (
+                  <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-slate-700">
+                    <div className="font-semibold text-amber-900">
+                      ทางเลือกที่ 1: เชื่อมต่อ Google OAuth โดยตรง (แนะนำ)
+                    </div>
+                    <p className="leading-relaxed text-slate-600">
+                      โดเมนนี้ยังไม่ได้เพิ่มในรายการ Authorized domains ของ Firebase
+                      คุณสามารถกดปุ่มด้านล่างเพื่อขอสิทธิ์เข้าถึง Google Sheets โดยตรงได้เลย
+                    </p>
+                    <button
+                      type="button"
+                      onClick={onDirectGoogleSignIn}
+                      disabled={isSigningIn}
+                      className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-teal-800 disabled:opacity-60"
+                    >
+                      <span>
+                        {isSigningIn
+                          ? 'กำลังเปิดหน้าต่าง Google...'
+                          : 'เชื่อมต่อ Google Sheets โดยตรง'}
+                      </span>
+                    </button>
+
+                    <div className="border-t border-amber-200/80 pt-2.5">
+                      <div className="font-semibold text-slate-800">
+                        ทางเลือกที่ 2: เพิ่มโดเมนใน Firebase Console
+                      </div>
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        <code className="flex-1 truncate rounded border border-amber-200 bg-white px-2 py-1 font-mono text-[11px] text-slate-800">
+                          {unauthorizedHostname}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={handleCopyDomain}
+                          className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-amber-100"
+                        >
+                          {copiedDomain ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-600" />
+                              <span>คัดลอกแล้ว</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              <span>คัดลอก</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <a
+                        href={`https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-teal-700 underline hover:text-teal-900"
+                      >
+                        <span>
+                          เปิด Firebase Authentication → Settings → Authorized domains
+                        </span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           ) : (
